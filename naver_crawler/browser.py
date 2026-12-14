@@ -145,6 +145,8 @@ class BrowserManager:
         except Exception as exc:  # noqa: BLE001 - 크롬을 못 띄우면 어떤 오류든 작업 전체를 멈춘다
             raise BrowserError(friendly_error(exc)) from exc
         drv.set_page_load_timeout(max(30, self.settings.page_timeout + 15))
+        if headless:
+            hide_headless_name(drv, self.log)
         caps = drv.capabilities
         chrome_ver = caps.get("browserVersion", "?")
         driver_ver = str(caps.get("chrome", {}).get("chromedriverVersion", "?")).split(" ")[0]
@@ -217,6 +219,22 @@ for (const rs of rowSels) {
 }
 return [];
 """
+
+
+def hide_headless_name(drv, log: Callable[[str], None] | None = None) -> str | None:
+    """창 숨김 크롬은 자기 이름을 'HeadlessChrome' 으로 보낸다. 네이버 새 카페 글 화면은 이 이름이면
+    글 내용을 그리지 않아(빈 화면) 기다리다 시간 초과 · 좋아요 누락이 된다 → 같은 버전의 일반 크롬 이름으로 바꾼다."""
+    try:
+        ua = drv.execute_script("return navigator.userAgent") or ""
+        if "HeadlessChrome" not in ua:
+            return None
+        fixed = ua.replace("HeadlessChrome", "Chrome")
+        drv.execute_cdp_cmd("Network.setUserAgentOverride", {"userAgent": fixed, "acceptLanguage": "ko-KR,ko"})
+        return fixed
+    except Exception as exc:  # noqa: BLE001 - 못 바꿔도 수집은 계속 (예전처럼 동작)
+        if log:
+            log(f"크롬 이름을 바꾸지 못했습니다: {exc}")
+        return None
 
 
 class Page:

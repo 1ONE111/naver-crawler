@@ -103,6 +103,7 @@ class Context:
         self.log = log
         self._cookies_synced = False
         self.club_ids: dict[str, str] = {}  # 카페 주소 -> 카페 ID (같은 카페 글을 여러 개 넣을 때 한 번만 찾게)
+        self.blocked_cafes: dict[str, str] = {}  # 카페 주소 -> 네이버가 접근을 막은 카페 안내 문구
 
     @property
     def http(self) -> NaverHttp:
@@ -213,7 +214,8 @@ def _format_ts(value) -> str | None:
         if num > 1e12:
             num /= 1000
         try:
-            return dt.datetime.fromtimestamp(num).strftime("%Y.%m.%d %H:%M")
+            # 화면 표기와 같은 형식 · 한국 시간 (PC 시간대와 무관하게)
+            return dt.datetime.fromtimestamp(num, KST).strftime("%Y.%m.%d. %H:%M")
         except (OverflowError, OSError, ValueError):
             return None
     return str(value)
@@ -236,6 +238,18 @@ def _pick_cafe_dict(responses: list[CapturedResponse], ref: CafeRef, need: str) 
     return candidates[0] if len(candidates) == 1 else None
 
 
+BLOCKED_CAFE_NOTE = "접근 제한 카페 (네이버가 이용을 막은 카페)"
+
+
+def _blocked_cafe_reply(data: Any) -> bool:
+    """카페 정보 응답이 '이 카페는 접근하실 수 없습니다' (네이버 운영원칙으로 제한된 카페, 오류 코드 0003)."""
+    for d in walk_dicts(data):
+        err = d.get("error")
+        if isinstance(err, dict) and (str(err.get("code")) == "0003" or "접근하실 수 없습니다" in str(err.get("msg", ""))):
+            return True
+    return False
+
+
 def _cafe_api_info(ctx: Context, ref: CafeRef) -> dict | None:
     urls = []
     if ref.slug:
@@ -246,6 +260,11 @@ def _cafe_api_info(ctx: Context, ref: CafeRef) -> dict | None:
         data = ctx.api_json(url, "https://cafe.naver.com/")
         if data is None:
             continue
+        if _blocked_cafe_reply(data):
+            blocked = getattr(ctx, "blocked_cafes", None)
+            if blocked is not None:
+                blocked[(ref.slug or ref.club_id or "").lower()] = BLOCKED_CAFE_NOTE
+            return None
         found = _pick_cafe_dict([CapturedResponse(url, data)], ref, "cafeId") or _pick_cafe_dict(
             [CapturedResponse(url, data)], ref, "memberCount"
         )
@@ -277,6 +296,8 @@ def crawl_cafe_info(ctx: Context, url: str) -> RowResult:
     task = TASK_BY_ID["cafe_info"]
     sel = ctx.selectors["cafe_info"]
     ref = parse_cafe_url(url)
+    if _cafe_blocked(ctx, ref):
+        return RowResult({}, STATUS_FAIL, BLOCKED_CAFE_NOTE)
     page = ctx.page()
     page.open(url, sel.get("frames", []))
 
@@ -346,6 +367,20 @@ def _cafe_club_id_quick(ctx: Context, ref: CafeRef) -> str | None:
     return ctx.club_ids[key] or None
 
 
+def _cafe_blocked(ctx: Context, ref: CafeRef) -> bool:
+    """크롬을 열기 전에 네이버가 접근을 막은 카페인지 확인 (카페 정보 API, 카페마다 한 번만)."""
+    key = (ref.slug or ref.club_id or "").lower()
+    if not key:
+        return False
+    if key not in ctx.blocked_cafes:
+        if ref.slug and not ref.club_id:
+            _cafe_club_id_quick(ctx, ref)  # 카페 ID 도 같이 기억 (요청 한 번)
+        else:
+            _cafe_api_info(ctx, ref)
+        ctx.blocked_cafes.setdefault(key, "")
+    return bool(ctx.blocked_cafes[key])
+
+
 def _cafe_article_api(ctx: Context, club_id: str, aid: str) -> tuple[bool, Any]:
     """(삭제된 글인지, 글 정보 JSON). 요청이 안 되면 (False, None)."""
     status, text = ctx.api_fetch(CAFE_ARTICLE_API.format(club_id=club_id, aid=aid), "https://cafe.naver.com/")
@@ -362,6 +397,8 @@ def crawl_cafe_article(ctx: Context, url: str) -> RowResult:
     aid = ref.article_id
     # 삭제된 글을 크롬으로 열면 카페 메인으로 넘어가 메인 화면의 엉뚱한 숫자가 잡힌다 → 먼저 글 정보 API 로 확인
     club_id = _cafe_club_id_quick(ctx, ref) if aid else None
+    if _cafe_blocked(ctx, ref):
+        return RowResult({}, STATUS_FAIL, BLOCKED_CAFE_NOTE)
     if club_id and _cafe_article_api(ctx, club_id, aid)[0]:
         return RowResult({}, STATUS_DELETED, DELETED_NOTE)
     page = ctx.page()
@@ -507,6 +544,8 @@ def crawl_cafe_avg(ctx: Context, url: str) -> RowResult:
     values: dict[str, Any] = {"avg": None, "samples": None, "page": page_no, "club_id": None}
     page: Page | None = None
     note = ""
+    if _cafe_blocked(ctx, ref):
+        return RowResult({}, STATUS_FAIL, BLOCKED_CAFE_NOTE)
 
     club_id = ref.club_id
     if not club_id:

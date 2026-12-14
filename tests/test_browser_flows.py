@@ -101,6 +101,18 @@ def test_cafe_article_iframe_and_late_like(engine):
                           "date": "2026.10.01. 12:00", "nickname": "요리왕"}
 
 
+def test_cafe_article_renders_in_headless_chrome(engine):
+    """창 숨김 크롬도 일반 크롬 이름으로 보낸다 (네이버 새 카페 화면은 HeadlessChrome 이면 빈 화면)."""
+    ua = engine.browser.driver().execute_script("return navigator.userAgent")
+    assert "HeadlessChrome" not in ua
+    started = time.monotonic()
+    (res,) = run(engine, "cafe_article", ["https://cafe.naver.com/uacafe/321"])
+    assert res.status == "완료", res.message
+    assert res.values == {"title": "이름확인 글", "views": 64, "comments": 3, "likes": 2,
+                          "date": "2026.11.24. 15:58", "nickname": "일반크롬"}
+    assert time.monotonic() - started < 15
+
+
 def test_cafe_article_comment_placeholder_zero_uses_article_json(engine):
     """화면이 댓글 · 좋아요를 0 으로 먼저 그려 둬도 응답의 숫자를 쓴다. 옆 글 응답(0)은 무시."""
     (res,) = run(engine, "cafe_article", ["https://cafe.naver.com/slowcafe/789"])
@@ -127,7 +139,7 @@ def test_cafe_avg_via_api(engine):
     (res,) = run(engine, "cafe_avg", ["https://cafe.naver.com/f-e/cafes/333"], http)
     assert res.status == "완료", res.message
     assert (res.values["avg"], res.values["samples"], res.values["page"]) == (20, 2, 10)
-    assert "search.page=10" in http.calls[0]
+    assert any("search.page=10" in c for c in http.calls)
 
 
 def test_cafe_avg_via_list_page_skips_notice(engine):
