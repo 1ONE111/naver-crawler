@@ -176,5 +176,67 @@ def browser_probe(pairs: list[tuple[str, str, str]]) -> None:
         engine.shutdown()
 
 
+
+
+def probe2(urls: list[str]) -> None:
+    """2차: 올바른 contentsId(카페ID_카페주소_글번호), 카페 ID 못 찾은 카페, 창 숨김 + 일반 UA."""
+    import os
+
+    s = requests.Session()
+    s.headers.update({"User-Agent": DEFAULT_UA, "Accept-Language": "ko-KR,ko;q=0.9"})
+    rows = []
+    print("=== A) 카페 정보(gate) 응답 ===")
+    for url in urls:
+        ref = parse_cafe_url(url)
+        st, text, _ = get(s, GATE.format(slug=ref.slug))
+        data = load_json_loose(text)
+        club = find_key(data, ["cafeId", "clubId", "clubid"]) if data is not None else None
+        if not club:
+            print(f"- {url}: {st} {text[:400]!r}")
+            continue
+        rows.append((url, str(club), ref.slug, ref.article_id))
+
+    def q(items, fmt):
+        return quote("|".join(fmt.format(club=c, slug=sl, aid=a) for _u, c, sl, a in items), safe="")
+
+    host = "https://route-like.naver.com"
+    print("\n=== B) 한 개씩: 카페ID_카페주소_글번호 ===")
+    for row in rows:
+        st, text, sec = get(s, host + LIKE_PATH.format(q=q([row], "CAFE[{club}_{slug}_{aid}]")), row[0])
+        print(f"- {row[0]}: {st} {sec:.1f}초 {summarize_like(load_json_loose(text))}")
+        time.sleep(0.3)
+    print("\n=== C) 묶음 (전체 한 번에) ===")
+    st, text, sec = get(s, host + LIKE_PATH.format(q=q(rows, "CAFE[{club}_{slug}_{aid}]")))
+    for line in summarize_like(load_json_loose(text)):
+        print(f"      {line}")
+    print(f"  {st} {sec:.1f}초")
+    print("\n=== D) 잘못된 카페주소 / 대문자 ===")
+    r0 = rows[0]
+    for name, fmt in (("카페주소 틀림", "CAFE[{club}_wrongslug_{aid}]"), ("대문자", "CAFE[{club}_" + r0[2].upper() + "_{aid}]")):
+        st, text, _ = get(s, host + LIKE_PATH.format(q=q([r0], fmt)))
+        print(f"- {name}: {summarize_like(load_json_loose(text))}")
+
+    print("\n=== E) 창 숨김 크롬 + 일반 UA ===")
+    os.environ["NAVER_CRAWLER_CHROME_ARGS"] = os.environ.get("NAVER_CRAWLER_CHROME_ARGS", "") + f' "--user-agent={DEFAULT_UA}"'
+    settings = Settings(headless=True, keep_login=False, request_delay=0.5, page_timeout=15, save_debug_html=False)
+    engine = Engine(settings, lambda msg: print(f"  log: {msg}"))
+    try:
+        ctx = Context(engine.browser, engine.http, settings, load_selectors(), threading.Event(), lambda m: None)
+        page = ctx.page()
+        page.open(rows[0][0], ["cafe_main"])
+        print("  navigator.userAgent =", page.driver.execute_script("return navigator.userAgent"))
+        shown = page.wait_until(lambda: len(page.body_text()) > 50, timeout=15)
+        print(f"  화면 {'뜸' if shown else '안 뜸'} 본문 {len(page.body_text())}자")
+        results = {}
+        items = [(i, r[0]) for i, r in enumerate(rows[:3])]
+        engine.run(TASK_BY_ID["cafe_article"], items, threading.Event(), on_result=lambda k, r: results.__setitem__(k, r))
+        for i, u in items:
+            r = results.get(i)
+            print(f"- 크롤러 {u}: {r.status if r else '-'} {r.values if r else ''} {r.message if r else ''}")
+    finally:
+        engine.shutdown()
+
+
 if __name__ == "__main__":
-    main([a for a in sys.argv[1:] if a.startswith("http")])
+    _urls = [a for a in sys.argv[1:] if a.startswith("http")]
+    probe2(_urls) if "likeprobe2" in sys.argv else main(_urls)
