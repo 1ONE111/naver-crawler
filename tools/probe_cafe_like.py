@@ -45,7 +45,8 @@ def headless_check(urls: list[str]) -> None:
         print(f"\n=== 창 숨김 + {label} ===")
         os.environ["NAVER_CRAWLER_CHROME_ARGS"] = base_args
         settings = Settings(headless=True, keep_login=False, request_delay=0.5, page_timeout=15,
-                            save_debug_html=False, chrome_binary=binary)
+                            save_debug_html=False, chrome_binary=binary,
+                            chromedriver_path=os.environ.get("PROBE_DRIVER_BIN") or "")
         engine = Engine(settings, lambda msg: print(f"  log: {msg}"))
         try:
             drv = engine.browser.driver()

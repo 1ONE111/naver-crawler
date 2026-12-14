@@ -28,11 +28,13 @@ jobs:
         uses: browser-actions/setup-chrome@v1
         with:
           chrome-version: ${{ inputs.chrome_version }}
+          install-chromedriver: true
       - name: Diagnose
         env:
           NAVER_CRAWLER_HOME: ${{ runner.temp }}/nc-home
           NAVER_CRAWLER_CHROME_ARGS: "--no-sandbox --disable-dev-shm-usage"
           PROBE_CHROME_BIN: ${{ steps.chrome.outputs.chrome-path }}
+          PROBE_DRIVER_BIN: ${{ steps.chrome.outputs.chromedriver-path }}
         run: |
           if [[ "${{ inputs.blog_ids }}" == likeprobe* ]]; then
             xvfb-run -a python tools/probe_cafe_like.py ${{ inputs.blog_ids }}
