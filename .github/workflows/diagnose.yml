@@ -23,7 +23,12 @@ jobs:
         env:
           NAVER_CRAWLER_HOME: ${{ runner.temp }}/nc-home
           NAVER_CRAWLER_CHROME_ARGS: "--no-sandbox --disable-dev-shm-usage"
-        run: python tools/diagnose.py ${{ inputs.blog_ids }}
+        run: |
+          if [[ "${{ inputs.blog_ids }}" == likeprobe* ]]; then
+            xvfb-run -a python tools/probe_cafe_like.py ${{ inputs.blog_ids }}
+          else
+            python tools/diagnose.py ${{ inputs.blog_ids }}
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
