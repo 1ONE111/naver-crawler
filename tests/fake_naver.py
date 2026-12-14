@@ -71,6 +71,25 @@ ROUTES: dict[tuple[str, str], tuple[str, str]] = {
         </div></div></div></div>
         <script>setTimeout(function(){document.getElementById('like').textContent='7';}, 1200);</script>""",
     )),
+    # ---- 카페 게시글 (2026-12 실제 동작: 창 숨김 크롬 이름 'HeadlessChrome' 이면 글 화면을 그리지 않음)
+    ("cafe.naver.com", "/uacafe/321"): (HTML, page(
+        "이름확인 글 : 네이버 카페",
+        '<iframe id="cafe_main" name="cafe_main" src="/ca-fe/uaframe"></iframe>',
+    )),
+    ("cafe.naver.com", "/ca-fe/uaframe"): (HTML, page(
+        "네이버 카페",
+        """<div id="app"></div>
+        <script>
+        if (!/HeadlessChrome/.test(navigator.userAgent)) {
+          document.getElementById('app').innerHTML =
+            '<div class="ArticleContentBox"><div class="ArticleTitle"><h3 class="title_text">이름확인 글</h3></div>'
+            + '<div class="nick_box"><button class="nickname">일반크롬</button></div>'
+            + '<div class="article_info"><span class="date">2026.11.24. 15:58</span><span class="count">조회 64</span></div>'
+            + '<div class="ReplyBox"><div class="box_left"><div class="like_article"><a><em class="u_cnt _count">2</em></a></div>'
+            + '<a class="button_comment">댓글 <strong>3</strong></a></div></div></div>';
+        }
+        </script>""",
+    )),
     # ---- 카페 게시글 (신 화면: DOM 에 숫자 없음, 내부 API JSON 으로만 전달)
     ("cafe.naver.com", "/f-e/cafes/111/articles/456"): (HTML, page(
         "신규 글 : 네이버 카페",
