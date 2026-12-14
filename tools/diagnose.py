@@ -149,6 +149,51 @@ EXTRA_COMMENT_SELECTORS = [".button_comment", "[class*='comment'] [class*='num']
                            ".CommentBox", ".comment_box", ".ArticleBottomBtns"]
 
 
+_JS_STRUCT = r"""
+const out = [];
+out.push('url=' + location.href + ' title=' + document.title);
+for (const f of document.querySelectorAll('iframe')) out.push('iframe id=' + f.id + ' name=' + f.name + ' src=' + (f.src || '').slice(0, 140));
+const seen = new Set();
+for (const el of document.querySelectorAll('[class*="like" i], [class*="count" i], [class*="Like"], [class*="Count"], [class*="article_info"], [class*="ArticleTool"], [class*="ReplyBox"]')) {
+  const cls = (el.getAttribute('class') || '').trim();
+  const t = ((el.innerText || el.textContent || '').trim()).replace(/\s+/g, ' ').slice(0, 40);
+  const key = el.tagName + '.' + cls + '|' + t;
+  if (seen.has(key)) continue; seen.add(key);
+  out.push(el.tagName.toLowerCase() + '.' + cls.replace(/\s+/g, '.') + ' => "' + t + '"');
+  if (out.length > 70) break;
+}
+return out;
+"""
+
+
+def dump_page_structure(page, ref_aid: str | None) -> None:
+    """화면 구조 덤프: 프레임, 좋아요 · 숫자 관련 요소, 잡힌 응답 주소 (화면이 바뀌었는지 확인용)."""
+    print("      --- 화면 구조 ---")
+    try:
+        page.driver.switch_to.default_content()
+        for line in page.driver.execute_script(_JS_STRUCT) or []:
+            print(f"      [top] {line}")
+        top = page.driver.execute_script("return document.body ? document.body.innerText : ''") or ""
+        print(f"      [top 본문 {len(top)}자] {top[:400]!r}")
+        if page.enter_frame():
+            for line in page.driver.execute_script(_JS_STRUCT) or []:
+                print(f"      [frame] {line}")
+            body = page.body_text()
+            print(f"      [frame 본문 {len(body)}자] {body[:600]!r}")
+        else:
+            print("      [frame] cafe_main 프레임 없음")
+    except Exception as exc:  # noqa: BLE001
+        print(f"      구조 덤프 실패: {exc}")
+    for resp in page.captured_json():
+        keys = sorted({k for d in walk_dicts(resp.data) for k in d if "like" in k.lower()})[:10]
+        print(f"      [응답] {resp.url[:150]}  like키={keys}")
+        if ref_aid and re.search(rf"/articles/{ref_aid}(?:$|[?#])", resp.url):
+            for d in walk_dicts(resp.data):
+                for k in d:
+                    if "like" in k.lower() or k in ("readCount", "commentCount"):
+                        print(f"         {k}={json.dumps(d[k], ensure_ascii=False)[:120]}")
+
+
 def diagnose_cafe(s: requests.Session, urls: list[str]) -> None:
     print("=== 카페 게시글: 크롬 없이 요청 (로그인 안 한 상태) ===")
     for url in urls:
@@ -206,6 +251,7 @@ def diagnose_cafe(s: requests.Session, urls: list[str]) -> None:
                     print("         " + json.dumps(resp.data, ensure_ascii=False)[:500])
             for line in page.driver.execute_script(_JS_DUMP, sel["likes"] + [".like_article"]) or []:
                 print(f"      · {line}")
+            dump_page_structure(page, ref_aid=parse_cafe_url(url).article_id)
     finally:
         engine.shutdown()
 
