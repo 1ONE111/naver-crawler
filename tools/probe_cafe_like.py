@@ -35,6 +35,36 @@ LIKE_PATH = "/v1/search/contents?suppress_response_codes=true&q={q}&isDuplicatio
 REF = "https://cafe.naver.com/"
 
 
+def headless_check(urls: list[str]) -> None:
+    """창 숨김 크롬: 기본 UA vs 일반 크롬 UA (PROBE_CHROME_BIN 이 있으면 그 크롬)."""
+    import os
+
+    binary = os.environ.get("PROBE_CHROME_BIN") or None
+    base_args = os.environ.get("NAVER_CRAWLER_CHROME_ARGS", "")
+    for label, ua in (("기본 UA", None), ("일반 크롬 UA", "auto")):
+        print(f"\n=== 창 숨김 + {label} ===")
+        os.environ["NAVER_CRAWLER_CHROME_ARGS"] = base_args
+        settings = Settings(headless=True, keep_login=False, request_delay=0.5, page_timeout=15,
+                            save_debug_html=False, chrome_binary=binary)
+        engine = Engine(settings, lambda msg: print(f"  log: {msg}"))
+        try:
+            drv = engine.browser.driver()
+            real = drv.execute_script("return navigator.userAgent")
+            if ua == "auto":
+                drv.execute_cdp_cmd("Network.setUserAgentOverride", {"userAgent": real.replace("HeadlessChrome", "Chrome")})
+            print("  navigator.userAgent =", drv.execute_script("return navigator.userAgent"))
+            print("  userAgentData.brands =", drv.execute_script(
+                "return navigator.userAgentData ? navigator.userAgentData.brands.map(b => b.brand + ' ' + b.version).join(', ') : '-'"))
+            results = {}
+            items = list(enumerate(urls))
+            engine.run(TASK_BY_ID["cafe_article"], items, threading.Event(), on_result=lambda k, r: results.__setitem__(k, r))
+            for i, u in items:
+                r = results.get(i)
+                print(f"- {u}: {r.status if r else '-'} {r.values if r else ''} {r.message if r else ''}")
+        finally:
+            engine.shutdown()
+
+
 def get(s: requests.Session, url: str, referer: str = REF) -> tuple[int | None, str, float]:
     t = time.monotonic()
     try:
@@ -239,4 +269,9 @@ def probe2(urls: list[str]) -> None:
 
 if __name__ == "__main__":
     _urls = [a for a in sys.argv[1:] if a.startswith("http")]
-    probe2(_urls) if "likeprobe2" in sys.argv else main(_urls)
+    if "likeprobe3" in sys.argv:
+        headless_check(_urls)
+    elif "likeprobe2" in sys.argv:
+        probe2(_urls)
+    else:
+        main(_urls)

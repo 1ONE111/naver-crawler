@@ -8,6 +8,10 @@ on:
         description: "블로그 ID, 포스팅 URL 또는 카페 게시글 URL (공백으로 구분)"
         required: true
         default: "shriya punky85 alldaybunny"
+      chrome_version:
+        description: "크롬 버전 (비우면 서버 기본 크롬)"
+        required: false
+        default: ""
 
 jobs:
   diagnose:
@@ -19,10 +23,16 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m pip install -r requirements.txt
+      - if: ${{ inputs.chrome_version != '' }}
+        id: chrome
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: ${{ inputs.chrome_version }}
       - name: Diagnose
         env:
           NAVER_CRAWLER_HOME: ${{ runner.temp }}/nc-home
           NAVER_CRAWLER_CHROME_ARGS: "--no-sandbox --disable-dev-shm-usage"
+          PROBE_CHROME_BIN: ${{ steps.chrome.outputs.chrome-path }}
         run: |
           if [[ "${{ inputs.blog_ids }}" == likeprobe* ]]; then
             xvfb-run -a python tools/probe_cafe_like.py ${{ inputs.blog_ids }}
